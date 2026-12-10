@@ -1341,10 +1341,11 @@ test('popup scrolls inside panels only, never the document', () => {
   assert.match(popupCss, /\.popup-shortcuts-grid\.is-entering\.is-ready \.popup-shortcut-card \{/);
   assert.doesNotMatch(popupCss, /\.popup-tabs-list\.is-ready \.popup-tab-group \{/);
   // The popup window fits its content instead of inheriting min-height:100vh.
-  const htmlBodyStart = popupCss.indexOf('html, body {');
-  const htmlBodyEnd = popupCss.indexOf('\n}', htmlBodyStart);
+  const popupCssLf = popupCss.replace(/\r\n/g, '\n');
+  const htmlBodyStart = popupCssLf.indexOf('html, body {');
+  const htmlBodyEnd = popupCssLf.indexOf('\n}', htmlBodyStart);
   const htmlBodyBlock = htmlBodyStart >= 0 && htmlBodyEnd > htmlBodyStart
-    ? popupCss.slice(htmlBodyStart, htmlBodyEnd)
+    ? popupCssLf.slice(htmlBodyStart, htmlBodyEnd)
     : '';
   assert.ok(htmlBodyBlock.length > 50, 'html,body rule block should be present');
   assert.match(htmlBodyBlock, /min-height: 0;/);

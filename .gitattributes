@@ -1,2 +1,4 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+# Auto detect text files and normalize line endings. `eol=lf` keeps the
+# working tree identical on Windows so the source-scanning tests behave the
+# same as on CI.
+* text=auto eol=lf
