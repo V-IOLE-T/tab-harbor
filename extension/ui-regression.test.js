@@ -517,6 +517,9 @@ test('deferred drawer styles and behavior are wired up', () => {
   assert.match(css, /\.deferred-overlay\.visible\s*\{/);
   assert.match(css, /\.deferred-column\.open\s*\{/);
   assert.match(appJs, /const nextOpen = !deferredPanelOpen/);
+  // A closed drawer must leave the tab order, not just look hidden.
+  assert.match(drawerJs, /column\.inert = !deferredPanelOpen;/);
+  assert.match(drawerJs, /column\.contains\(document\.activeElement\)/);
   assert.doesNotMatch(appJs, /drawerView === 'saved'/);
   assert.doesNotMatch(appJs, /toggle-saved-search/);
   assert.match(appJs, /toggle-todo-search/);
