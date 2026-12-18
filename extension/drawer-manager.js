@@ -380,7 +380,14 @@ async function renderDeferredColumn() {
     column.style.display = 'block';
     if (triggerStack) triggerStack.style.display = 'flex';
     if (todoTrigger) todoTrigger.style.display = 'inline-flex';
+    if (!deferredPanelOpen && document.activeElement instanceof HTMLElement && column.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
     column.classList.toggle('open', deferredPanelOpen);
+    // aria-hidden alone leaves the closed drawer in the tab order, so keyboard
+    // users could tab into an invisible panel. inert removes it from focus and
+    // accessibility trees while the drawer is closed.
+    column.inert = !deferredPanelOpen;
     column.setAttribute('aria-hidden', String(!deferredPanelOpen));
     if (todoTrigger) {
       todoTrigger.setAttribute('aria-expanded', String(deferredPanelOpen));
