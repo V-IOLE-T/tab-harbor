@@ -18,5 +18,10 @@
     "16": "extension/icons/icon16.png",
     "48": "extension/icons/icon48.png",
     "128": "extension/icons/icon128.png"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "tab-harbor@v-iole-t.github.io"
+    }
   }
 }

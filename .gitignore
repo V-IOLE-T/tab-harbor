@@ -10,3 +10,6 @@ CLAUDE.md
 lat.md/
 .pi
 .alma-snapshots
+node_modules/
+dist/
+.extension-js/
