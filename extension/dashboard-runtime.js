@@ -5257,6 +5257,17 @@ function renderWorkspaceThemeTools() {
               <div class="theme-menu-label theme-menu-hint" id="customSearchUrlHint">${runtimeT ? runtimeT('customSearchUrlHint') : 'Use {query} or %s as the placeholder'}</div>
             </div>
           </div>
+          <div class="theme-menu-section" id="accountSyncSection">
+            <label class="theme-menu-toggle-label theme-menu-toggle-button-row">
+              <button class="theme-toggle-switch ${accountSyncState.enabled ? 'is-active' : ''}" type="button" data-action="toggle-account-sync" aria-pressed="${accountSyncState.enabled ? 'true' : 'false'}" aria-label="${runtimeT ? runtimeT('settingsAccountSyncLabel') : 'Account auto-sync'}"${accountSyncState.supported ? '' : ' disabled'}></button>
+              <span class="theme-menu-label theme-menu-toggle-text">${runtimeT ? runtimeT('settingsAccountSyncLabel') : 'Account auto-sync'}</span>
+            </label>
+            <div class="theme-menu-label theme-menu-hint" id="accountSyncStatusHint">${runtimeEscapeHtml ? runtimeEscapeHtml(getAccountSyncStatusHint()) : getAccountSyncStatusHint()}</div>
+            <div class="theme-menu-actions">
+              <button class="theme-menu-action" type="button" data-action="push-account-sync"${accountSyncState.supported ? '' : ' disabled'}>${runtimeT ? runtimeT('settingsAccountSyncPush') : 'Sync now'}</button>
+              <button class="theme-menu-action is-secondary" type="button" data-action="pull-account-sync"${accountSyncState.supported ? '' : ' disabled'}>${runtimeT ? runtimeT('settingsAccountSyncPull') : 'Restore from account'}</button>
+            </div>
+          </div>
           <div class="theme-menu-section">
             <div class="theme-menu-label">${runtimeT ? runtimeT('settingsExportImport') : 'Configuration backup'}</div>
             <div class="theme-menu-actions">
@@ -5270,6 +5281,205 @@ function renderWorkspaceThemeTools() {
         <input type="file" id="configImportInput" accept="application/json,.json" hidden>
       </div>
     </div>`;
+}
+
+let accountSyncState = { supported: false, enabled: false, meta: null };
+let accountSyncPushTimer = null;
+
+function formatAccountSyncTime(timestamp) {
+  if (!timestamp || !Number.isFinite(timestamp)) return '';
+  try {
+    return new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+function getAccountSyncStatusHint() {
+  if (!accountSyncState.supported) {
+    return runtimeT ? runtimeT('settingsAccountSyncHintUnsupported') : 'Account sync is unavailable in this browser';
+  }
+  if (!accountSyncState.enabled) {
+    return runtimeT
+      ? runtimeT('settingsAccountSyncHintOff')
+      : 'Sync shortcuts, appearance, todos, and saved sessions via your browser account. Wallpapers stay on this device.';
+  }
+  const timeText = formatAccountSyncTime(accountSyncState.meta?.lastSyncedAt);
+  if (timeText) {
+    return runtimeT
+      ? runtimeT('settingsAccountSyncHintSynced', { time: timeText })
+      : `On · Last synced at ${timeText} (wallpapers stay on this device)`;
+  }
+  return runtimeT
+    ? runtimeT('settingsAccountSyncHintOn')
+    : 'On · Waiting for first sync (wallpapers stay on this device)';
+}
+
+async function refreshAccountSyncState() {
+  const configSync = globalThis.TabHarborConfigSync;
+  if (!configSync || typeof configSync.getAccountSyncState !== 'function') {
+    accountSyncState = { supported: false, enabled: false, meta: null };
+    return accountSyncState;
+  }
+  accountSyncState = await configSync.getAccountSyncState();
+  return accountSyncState;
+}
+
+function updateAccountSyncMenuUi() {
+  if (typeof renderThemeMenu === 'function') {
+    renderThemeMenu();
+  }
+}
+
+async function handleToggleAccountSync() {
+  const configSync = globalThis.TabHarborConfigSync;
+  if (!configSync || !configSync.isAccountSyncSupported?.()) {
+    showToast(runtimeT ? runtimeT('settingsAccountSyncHintUnsupported') : 'Account sync is unavailable in this browser');
+    return;
+  }
+  const nextEnabled = !accountSyncState.enabled;
+  try {
+    accountSyncState = await configSync.setAccountSyncEnabled(nextEnabled);
+    updateAccountSyncMenuUi();
+    if (!nextEnabled) {
+      showToast(runtimeT ? runtimeT('toastAccountSyncOff') : 'Account auto-sync turned off');
+      return;
+    }
+    const localCheck = await chrome.storage.local.get(['quickShortcuts']);
+    const hasLocalShortcuts = Array.isArray(localCheck.quickShortcuts) && localCheck.quickShortcuts.length > 0;
+    if (!hasLocalShortcuts) {
+      const pulled = await configSync.pullAccountSync({ force: true });
+      await refreshAccountSyncState();
+      updateAccountSyncMenuUi();
+      if (pulled.applied) {
+        showToast(runtimeT ? runtimeT('toastAccountSyncPulled') : 'Restored settings from browser account');
+        globalThis.location?.reload?.();
+        return;
+      }
+    }
+    await configSync.pushAccountSync();
+    await refreshAccountSyncState();
+    updateAccountSyncMenuUi();
+    showToast(runtimeT ? runtimeT('toastAccountSyncOnSynced') : 'Account auto-sync turned on and synced');
+  } catch (err) {
+    console.error('[tab-harbor] Toggle account sync failed:', err);
+    showToast(err?.message || (runtimeT ? runtimeT('toastAccountSyncFailed') : 'Account sync failed'));
+  }
+}
+
+async function handlePushAccountSync() {
+  const configSync = globalThis.TabHarborConfigSync;
+  if (!configSync || !configSync.isAccountSyncSupported?.()) {
+    showToast(runtimeT ? runtimeT('settingsAccountSyncHintUnsupported') : 'Account sync is unavailable in this browser');
+    return;
+  }
+  try {
+    await configSync.pushAccountSync();
+    await refreshAccountSyncState();
+    updateAccountSyncMenuUi();
+    showToast(runtimeT ? runtimeT('toastAccountSyncPushed') : 'Synced to browser account');
+  } catch (err) {
+    console.error('[tab-harbor] Push account sync failed:', err);
+    showToast(err?.message || (runtimeT ? runtimeT('toastAccountSyncFailed') : 'Account sync failed'));
+  }
+}
+
+async function handlePullAccountSync() {
+  const configSync = globalThis.TabHarborConfigSync;
+  if (!configSync || !configSync.isAccountSyncSupported?.()) {
+    showToast(runtimeT ? runtimeT('settingsAccountSyncHintUnsupported') : 'Account sync is unavailable in this browser');
+    return;
+  }
+  try {
+    const result = await configSync.pullAccountSync({ force: true });
+    await refreshAccountSyncState();
+    updateAccountSyncMenuUi();
+    if (result.empty) {
+      showToast(runtimeT ? runtimeT('toastAccountSyncEmpty') : 'No synced settings found in this browser account');
+      return;
+    }
+    setThemeMenuOpen(false, { restoreFocus: true });
+    showToast(runtimeT ? runtimeT('toastAccountSyncPulled') : 'Restored settings from browser account');
+    globalThis.location?.reload?.();
+  } catch (err) {
+    console.error('[tab-harbor] Pull account sync failed:', err);
+    showToast(err?.message || (runtimeT ? runtimeT('toastAccountSyncFailed') : 'Account sync failed'));
+  }
+}
+
+function scheduleAccountSyncPush() {
+  const configSync = globalThis.TabHarborConfigSync;
+  if (!configSync || !accountSyncState.supported || !accountSyncState.enabled) return;
+  if (accountSyncPushTimer) clearTimeout(accountSyncPushTimer);
+  accountSyncPushTimer = setTimeout(async () => {
+    accountSyncPushTimer = null;
+    if (!accountSyncState.enabled || configSync.isApplyingAccountSync?.()) return;
+    try {
+      await configSync.pushAccountSync();
+      await refreshAccountSyncState();
+      updateAccountSyncMenuUi();
+    } catch (err) {
+      console.warn('[tab-harbor] Auto account sync push failed:', err);
+    }
+  }, 1500);
+}
+
+function ensureAccountSyncSubscription() {
+  if (window.__tabHarborAccountSyncListenerAttached) return;
+  if (!globalThis.chrome?.storage?.onChanged) return;
+  const configSync = globalThis.TabHarborConfigSync;
+  if (!configSync) return;
+  window.__tabHarborAccountSyncListenerAttached = true;
+
+  const syncKeySet = new Set(configSync.ACCOUNT_SYNC_KEYS || []);
+
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName === 'local') {
+      if (changes[configSync.ACCOUNT_SYNC_ENABLED_KEY] || changes[configSync.ACCOUNT_SYNC_META_KEY]) {
+        void refreshAccountSyncState().then(() => updateAccountSyncMenuUi());
+      }
+      if (!accountSyncState.enabled || configSync.isApplyingAccountSync?.()) return;
+      const changedSyncable = Object.keys(changes).some(key => syncKeySet.has(key));
+      if (changedSyncable) {
+        scheduleAccountSyncPush();
+      }
+      return;
+    }
+
+    if (areaName === 'sync' && changes[configSync.SYNC_META_KEY]) {
+      if (!accountSyncState.enabled) return;
+      void configSync.pullAccountSync({ force: false }).then(async (res) => {
+        await refreshAccountSyncState();
+        if (res?.applied) {
+          await loadThemePreferences();
+          await renderDashboard();
+        } else {
+          updateAccountSyncMenuUi();
+        }
+      }).catch((err) => {
+        console.warn('[tab-harbor] Auto account sync pull failed:', err);
+      });
+    }
+  });
+}
+
+async function bootstrapAccountSyncOnStartup() {
+  const configSync = globalThis.TabHarborConfigSync;
+  if (!configSync || !accountSyncState.supported || !accountSyncState.enabled) return;
+  try {
+    const res = await configSync.pullAccountSync({ force: false });
+    await refreshAccountSyncState();
+    if (res?.applied) {
+      await loadThemePreferences();
+      await renderDashboard();
+    } else if (res?.empty) {
+      await configSync.pushAccountSync();
+      await refreshAccountSyncState();
+      updateAccountSyncMenuUi();
+    }
+  } catch (err) {
+    console.warn('[tab-harbor] Startup account sync check failed:', err);
+  }
 }
 
 async function handleExportConfig() {
@@ -6053,6 +6263,24 @@ document.addEventListener('click', async (e) => {
     await saveThemePreferences({ customBackground: '', backgroundType: 'none' });
     setThemeMenuOpen(false, { restoreFocus: true });
     showToast(runtimeT ? runtimeT('toastBackgroundCleared') : 'Background cleared');
+    return;
+  }
+
+  if (action === 'toggle-account-sync') {
+    e.preventDefault();
+    await handleToggleAccountSync();
+    return;
+  }
+
+  if (action === 'push-account-sync') {
+    e.preventDefault();
+    await handlePushAccountSync();
+    return;
+  }
+
+  if (action === 'pull-account-sync') {
+    e.preventDefault();
+    await handlePullAccountSync();
     return;
   }
 
@@ -8008,6 +8236,8 @@ async function initializeDashboardRuntime() {
     Date.now() + 2000
   );
   await loadThemePreferences();
+  await refreshAccountSyncState();
+  ensureAccountSyncSubscription();
   syncSearchPlaceholder();
   globalThis.TabHarborWallpaperRuntime?.init();
   sleepControlEnabled = (typeof themePreferences !== 'undefined' && themePreferences.sleepControlEnabled === true);
@@ -8046,6 +8276,7 @@ async function initializeDashboardRuntime() {
   ensureChromeTabGroupsSubscription();
   disableChromeTabGroupsImportModeForLocalEdits();
   await renderDashboard();
+  void bootstrapAccountSyncOnStartup();
   await collapseChromeGroupsForCurrentTabHarborTab();
   updateBackToTopVisibility();
 
