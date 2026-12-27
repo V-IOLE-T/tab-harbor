@@ -311,3 +311,176 @@ test('importConfig skips keys not present in the file', async () => {
     assert.ok(!('savedTabSessions' in store));
   });
 });
+
+function createMockLocalAndSyncStorage(localInitial = {}, syncInitial = {}) {
+  const localStore = { ...localInitial };
+  const syncStore = { ...syncInitial };
+  const makeArea = (target) => ({
+    get: async (keys) => {
+      const result = {};
+      for (const key of keys) {
+        if (key in target) result[key] = target[key];
+      }
+      return result;
+    },
+    set: async (payload) => {
+      Object.assign(target, payload);
+    },
+    remove: async (keys) => {
+      for (const key of [].concat(keys)) delete target[key];
+    },
+  });
+  return {
+    localStore,
+    syncStore,
+    chrome: {
+      storage: {
+        local: makeArea(localStore),
+        sync: makeArea(syncStore),
+      },
+    },
+  };
+}
+
+async function withMockSyncStorage(localInitial, syncInitial, fn) {
+  const mock = createMockLocalAndSyncStorage(localInitial, syncInitial);
+  const originalChrome = globalThis.chrome;
+  globalThis.chrome = mock.chrome;
+  try {
+    await fn(mock.localStore, mock.syncStore);
+  } finally {
+    if (originalChrome === undefined) {
+      delete globalThis.chrome;
+    } else {
+      globalThis.chrome = originalChrome;
+    }
+  }
+}
+
+test('pushAccountSync and pullAccountSync round-trip shortcuts and theme while stripping heavy wallpaper media', async () => {
+  const {
+    pushAccountSync,
+    pullAccountSync,
+    SYNC_META_KEY,
+    SYNC_CHUNK_PREFIX,
+  } = require('./config-sync.js');
+
+  const bigWallpaper = `data:image/png;base64,${'A'.repeat(20000)}`;
+  const deviceALocal = {
+    themePreferences: {
+      mode: 'dark',
+      paletteId: 'sage',
+      backgroundType: 'image',
+      customBackground: bigWallpaper,
+      videoPoster: 'data:image/webp;base64,BBBB',
+      videoMeta: { name: 'clip.webm', resourceId: 'local-1' },
+    },
+    quickShortcuts: [
+      { id: 's1', url: 'https://github.com', label: 'GitHub', icon: '🐙', iconKind: 'glyph' },
+    ],
+    languagePreference: 'zh-CN',
+    todos: [{ id: 't1', title: 'Sync test' }],
+  };
+
+  let syncedSnapshot = {};
+  await withMockSyncStorage(deviceALocal, {}, async (localStore, syncStore) => {
+    const pushed = await pushAccountSync();
+    assert.equal(pushed.strippedMedia, true);
+    assert.ok(pushed.chunkCount >= 1);
+    assert.ok(syncStore[SYNC_META_KEY]);
+    assert.equal(typeof syncStore[`${SYNC_CHUNK_PREFIX}0`], 'string');
+    assert.ok(!JSON.stringify(syncStore).includes('AAAAAAAAAAAAAAAA'));
+    syncedSnapshot = { ...syncStore };
+  });
+
+  // Device B has its own local wallpaper that must survive pulling from Device A.
+  const deviceBLocal = {
+    themePreferences: {
+      mode: 'light',
+      paletteId: 'paper',
+      backgroundType: 'image',
+      customBackground: 'data:image/jpeg;base64,LOCAL_WALLPAPER_B',
+    },
+  };
+
+  await withMockSyncStorage(deviceBLocal, syncedSnapshot, async (localStore) => {
+    const pulled = await pullAccountSync({ force: false });
+    assert.equal(pulled.applied, true);
+    assert.equal(localStore.themePreferences.mode, 'dark');
+    assert.equal(localStore.themePreferences.paletteId, 'sage');
+    assert.equal(localStore.themePreferences.backgroundType, 'image');
+    assert.equal(localStore.themePreferences.customBackground, 'data:image/jpeg;base64,LOCAL_WALLPAPER_B');
+    assert.deepEqual(localStore.quickShortcuts, deviceALocal.quickShortcuts);
+    assert.equal(localStore.languagePreference, 'zh-CN');
+    assert.deepEqual(localStore.todos, deviceALocal.todos);
+
+    // Second pull without force should be a no-op because remote updatedAt is already applied.
+    const secondPull = await pullAccountSync({ force: false });
+    assert.equal(secondPull.applied, false);
+    assert.equal(secondPull.upToDate, true);
+
+    // Forced pull re-applies cleanly.
+    const forcedPull = await pullAccountSync({ force: true });
+    assert.equal(forcedPull.applied, true);
+  });
+});
+
+test('chunkStringForSync respects per-item UTF-8 byte budget and never splits emoji surrogate pairs', () => {
+  const { chunkStringForSync, SYNC_CHUNK_PREFIX, SYNC_CHUNK_MAX_BYTES } = require('./config-sync.js');
+  const encoder = new TextEncoder();
+  const sample = '你好世界🚀✨"quoted\\slash"'.repeat(800);
+  const chunks = chunkStringForSync(sample, SYNC_CHUNK_MAX_BYTES, SYNC_CHUNK_PREFIX);
+
+  assert.ok(chunks.length > 1);
+  assert.equal(chunks.join(''), sample);
+  chunks.forEach((chunk, idx) => {
+    const key = `${SYNC_CHUNK_PREFIX}${idx}`;
+    const itemBytes = encoder.encode(key).length + encoder.encode(JSON.stringify(chunk)).length;
+    assert.ok(itemBytes <= 8192, `chunk ${idx} exceeded 8192 bytes: ${itemBytes}`);
+    // Ensure no trailing lone high surrogate.
+    const lastCode = chunk.charCodeAt(chunk.length - 1);
+    assert.ok(!(lastCode >= 0xD800 && lastCode <= 0xDBFF), `chunk ${idx} split a surrogate pair`);
+  });
+});
+
+test('pushAccountSync removes stale sync chunks when payload shrinks and strips oversized shortcut data URIs', async () => {
+  const {
+    pushAccountSync,
+    pullAccountSync,
+    SYNC_CHUNK_PREFIX,
+  } = require('./config-sync.js');
+
+  const hugeIcon = `data:image/png;base64,${'X'.repeat(95000)}`;
+  const initialLocal = {
+    quickShortcuts: [
+      { id: 'big', url: 'https://example.com', label: 'BigIcon', icon: hugeIcon, iconKind: 'image' },
+    ],
+  };
+
+  await withMockSyncStorage(initialLocal, {
+    [`${SYNC_CHUNK_PREFIX}0`]: 'old0',
+    [`${SYNC_CHUNK_PREFIX}1`]: 'old1',
+    [`${SYNC_CHUNK_PREFIX}2`]: 'old2',
+    tabHarborSync_meta: { version: 1, updatedAt: 1, chunkCount: 3 },
+  }, async (localStore, syncStore) => {
+    const pushed = await pushAccountSync();
+    assert.equal(pushed.strippedIcons, true);
+    assert.equal(pushed.chunkCount, 1);
+    assert.equal(syncStore[`${SYNC_CHUNK_PREFIX}1`], undefined);
+    assert.equal(syncStore[`${SYNC_CHUNK_PREFIX}2`], undefined);
+
+    const pulled = await pullAccountSync({ force: true });
+    assert.equal(pulled.applied, true);
+    assert.equal(localStore.quickShortcuts[0].url, 'https://example.com');
+    assert.equal(localStore.quickShortcuts[0].iconKind, 'site');
+  });
+});
+
+test('pullAccountSync reports empty when browser account has no synced data yet', async () => {
+  const { pullAccountSync } = require('./config-sync.js');
+  await withMockSyncStorage({}, {}, async () => {
+    const res = await pullAccountSync({ force: true });
+    assert.equal(res.applied, false);
+    assert.equal(res.empty, true);
+  });
+});
