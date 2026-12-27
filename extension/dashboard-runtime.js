@@ -5259,13 +5259,13 @@ function renderWorkspaceThemeTools() {
           </div>
           <div class="theme-menu-section" id="accountSyncSection">
             <label class="theme-menu-toggle-label theme-menu-toggle-button-row">
-              <button class="theme-toggle-switch ${accountSyncState.enabled ? 'is-active' : ''}" type="button" data-action="toggle-account-sync" aria-pressed="${accountSyncState.enabled ? 'true' : 'false'}" aria-label="${runtimeT ? runtimeT('settingsAccountSyncLabel') : 'Account auto-sync'}"${accountSyncState.supported ? '' : ' disabled'}></button>
+              <button class="theme-toggle-switch ${(typeof accountSyncState !== 'undefined' && accountSyncState.enabled) ? 'is-active' : ''}" type="button" data-action="toggle-account-sync" aria-pressed="${(typeof accountSyncState !== 'undefined' && accountSyncState.enabled) ? 'true' : 'false'}" aria-label="${runtimeT ? runtimeT('settingsAccountSyncLabel') : 'Account auto-sync'}"${(typeof accountSyncState !== 'undefined' && accountSyncState.supported) ? '' : ' disabled'}></button>
               <span class="theme-menu-label theme-menu-toggle-text">${runtimeT ? runtimeT('settingsAccountSyncLabel') : 'Account auto-sync'}</span>
             </label>
-            <div class="theme-menu-label theme-menu-hint" id="accountSyncStatusHint">${runtimeEscapeHtml ? runtimeEscapeHtml(getAccountSyncStatusHint()) : getAccountSyncStatusHint()}</div>
+            <div class="theme-menu-label theme-menu-hint" id="accountSyncStatusHint">${(typeof runtimeEscapeHtml === 'function' ? runtimeEscapeHtml : (value => String(value ?? '')))(typeof getAccountSyncStatusHint === 'function' ? getAccountSyncStatusHint() : '')}</div>
             <div class="theme-menu-actions">
-              <button class="theme-menu-action" type="button" data-action="push-account-sync"${accountSyncState.supported ? '' : ' disabled'}>${runtimeT ? runtimeT('settingsAccountSyncPush') : 'Sync now'}</button>
-              <button class="theme-menu-action is-secondary" type="button" data-action="pull-account-sync"${accountSyncState.supported ? '' : ' disabled'}>${runtimeT ? runtimeT('settingsAccountSyncPull') : 'Restore from account'}</button>
+              <button class="theme-menu-action" type="button" data-action="push-account-sync"${(typeof accountSyncState !== 'undefined' && accountSyncState.supported) ? '' : ' disabled'}>${runtimeT ? runtimeT('settingsAccountSyncPush') : 'Sync now'}</button>
+              <button class="theme-menu-action is-secondary" type="button" data-action="pull-account-sync"${(typeof accountSyncState !== 'undefined' && accountSyncState.supported) ? '' : ' disabled'}>${runtimeT ? runtimeT('settingsAccountSyncPull') : 'Restore from account'}</button>
             </div>
           </div>
           <div class="theme-menu-section">
@@ -8236,9 +8236,9 @@ async function initializeDashboardRuntime() {
     Date.now() + 2000
   );
   await loadThemePreferences();
+  syncSearchPlaceholder();
   await refreshAccountSyncState();
   ensureAccountSyncSubscription();
-  syncSearchPlaceholder();
   globalThis.TabHarborWallpaperRuntime?.init();
   sleepControlEnabled = (typeof themePreferences !== 'undefined' && themePreferences.sleepControlEnabled === true);
 
