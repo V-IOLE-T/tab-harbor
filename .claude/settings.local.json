@@ -1,0 +1,23 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//Users/zhenghan/.claude/**)",
+      "Bash(claude --version)",
+      "Read(//Users/zhenghan/**)",
+      "Bash(B=/opt/homebrew/Caskroom/claude-code@latest/2.1.332/claude; grep -a -o '.\\\\{400\\\\}Bypass Permissions mode isn.t enabled.\\\\{400\\\\}' \"$B\" 2>/dev/null | head -5)",
+      "Bash(python3 -c ' *)",
+      "Read(//private/tmp/**)",
+      "Bash(rm -rf claude-asar)",
+      "Bash(npx --yes @electron/asar extract /Applications/Claude.app/Contents/Resources/app.asar claude-asar)",
+      "Bash(python3 -)",
+      "Bash(ls -la ~/.claude/ 2>/dev/null | head -30; echo \"=== local ===\"; ls -la ~/.claude/local 2>/dev/null | head; echo \"=== npm global ===\"; ls -la /opt/homebrew/lib/node_modules 2>/dev/null | head; echo \"=== which -a ===\"; which -a claude)",
+      "Bash(ls /Applications/Claude.app/Contents/Resources | head -30; echo \"---\"; find /Applications/Claude.app/Contents/Resources -maxdepth 2 -type d 2>/dev/null | head -20)",
+      "Bash(grep -l \"enable Bypass\" *.json)",
+      "Bash(grep -o \"Bypass Permissions mode isn.\\\\{0,200\\\\}\" en-US.json)",
+      "Bash(grep -l \"The session started\" *.json)",
+      "Bash(awk '{print $11, $12, $13}')",
+      "Bash(python3 - '/Users/zhenghan/Library/Application Support/Claude-3p/claude-code/2.1.149/claude.app/Contents/MacOS/claude')",
+      "Bash(defaults read *)"
+    ]
+  }
+}
