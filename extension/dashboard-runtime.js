@@ -5508,6 +5508,54 @@ async function handleExportConfig() {
   }
 }
 
+function openConfigImportModePicker(anchorEl) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'config-import-dialog';
+  const title = runtimeT ? runtimeT('configImportModeTitle') : 'Choose import mode';
+  const incrementalLabel = runtimeT ? runtimeT('configImportIncremental') : 'Incremental import';
+  const incrementalHint = runtimeT ? runtimeT('configImportIncrementalHint') : 'Keep existing items; add or update backup items.';
+  const replaceLabel = runtimeT ? runtimeT('configImportReplace') : 'Replace import';
+  const replaceHint = runtimeT ? runtimeT('configImportReplaceHint') : 'Replace settings with values from this backup.';
+  const cancelLabel = runtimeT ? runtimeT('cancel') : 'Cancel';
+  const preferenceLabel = runtimeT ? runtimeT('configImportPreferences') : 'Also import appearance and feature settings';
+  const preferenceHint = runtimeT ? runtimeT('configImportPreferencesHint') : 'Off by default; when enabled, backup preferences will be applied.';
+  dialog.innerHTML = `<h2>${title}</h2>
+    <label class="config-import-preferences"><input type="checkbox" data-import-preferences><span><strong>${preferenceLabel}</strong><small>${preferenceHint}</small></span></label>
+    <button type="button" data-import-mode="incremental"><strong>${incrementalLabel}</strong><span>${incrementalHint}</span></button>
+    <button type="button" data-import-mode="replace"><strong>${replaceLabel}</strong><span>${replaceHint}</span></button>
+    <button type="button" data-import-cancel>${cancelLabel}</button>`;
+  dialog.addEventListener('click', (event) => {
+    const modeButton = event.target.closest('[data-import-mode]');
+    if (!modeButton) {
+      if (event.target.closest('[data-import-cancel]')) dialog.close();
+      return;
+    }
+    const input = document.getElementById('configImportInput');
+    input.dataset.importMode = modeButton.dataset.importMode;
+    input.dataset.importPreferences = String(dialog.querySelector('[data-import-preferences]')?.checked === true);
+    dialog.close();
+    input.click();
+  });
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog) dialog.close();
+  });
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  document.body.appendChild(dialog);
+  dialog.showModal();
+  const anchorRect = anchorEl?.getBoundingClientRect();
+  if (anchorRect) {
+    const rect = dialog.getBoundingClientRect();
+    const margin = 12;
+    const left = Math.max(margin, Math.min(anchorRect.right - rect.width, window.innerWidth - rect.width - margin));
+    const below = anchorRect.bottom + 8;
+    const top = below + rect.height <= window.innerHeight - margin
+      ? below
+      : Math.max(margin, anchorRect.top - rect.height - 8);
+    dialog.style.left = `${left}px`;
+    dialog.style.top = `${top}px`;
+  }
+}
+
 async function handleConfigImportInput(inputEl) {
   const configSync = globalThis.TabHarborConfigSync;
   if (!configSync) {
@@ -5518,7 +5566,9 @@ async function handleConfigImportInput(inputEl) {
   if (!file) return;
   try {
     const text = await file.text();
-    const result = await configSync.importConfig(text);
+    const mode = inputEl.dataset.importMode || 'replace';
+    const includePreferences = inputEl.dataset.importPreferences === 'true';
+    const result = await configSync.importConfig(text, { mode, includePreferences });
     setThemeMenuOpen(false, { restoreFocus: true });
     // Reset the input so selecting the same file again re-triggers change.
     inputEl.value = '';
@@ -6292,7 +6342,7 @@ document.addEventListener('click', async (e) => {
 
   if (action === 'import-config') {
     e.preventDefault();
-    document.getElementById('configImportInput')?.click();
+    openConfigImportModePicker(actionEl);
     return;
   }
 
@@ -8023,6 +8073,8 @@ document.addEventListener('change', async (e) => {
   if (e.target.id === 'configImportInput') {
     await handleConfigImportInput(e.target);
     e.target.value = '';
+    delete e.target.dataset.importMode;
+    delete e.target.dataset.importPreferences;
     return;
   }
 

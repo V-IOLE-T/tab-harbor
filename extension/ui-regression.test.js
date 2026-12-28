@@ -1557,3 +1557,14 @@ test('footer open-tabs count matches the listed tabs, excluding Tab Harbor and b
   assert.doesNotMatch(runtimeJs, /statTabs\.textContent = openTabs\.length/);
 });
 
+test('configuration import presents explicit incremental and replacement choices in an accessible dialog', () => {
+  assert.match(runtimeJs, /function openConfigImportModePicker\(anchorEl\)/);
+  assert.match(runtimeJs, /data-import-mode="incremental"/);
+  assert.match(runtimeJs, /data-import-mode="replace"/);
+  assert.match(runtimeJs, /data-import-preferences/);
+  assert.match(runtimeJs, /includePreferences/);
+  assert.match(runtimeJs, /dialog\.showModal\(\)/);
+  assert.match(runtimeJs, /anchorEl\?\.getBoundingClientRect\(\)/);
+  assert.match(i18nJs, /configImportIncrementalHint/);
+  assert.match(i18nJs, /configImportReplaceHint/);
+});

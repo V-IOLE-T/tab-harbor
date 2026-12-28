@@ -312,6 +312,7 @@ test('importConfig skips keys not present in the file', async () => {
   });
 });
 
+<<<<<<< Updated upstream
 function createMockLocalAndSyncStorage(localInitial = {}, syncInitial = {}) {
   const localStore = { ...localInitial };
   const syncStore = { ...syncInitial };
@@ -482,5 +483,114 @@ test('pullAccountSync reports empty when browser account has no synced data yet'
     const res = await pullAccountSync({ force: true });
     assert.equal(res.applied, false);
     assert.equal(res.empty, true);
+=======
+test('incremental import merges list items by id and leaves null fields unchanged', async () => {
+  const initial = {
+    quickShortcuts: [{ id: 'keep', label: 'Keep' }, { id: 'update', label: 'Old' }],
+    todos: [{ id: 'todo-keep', title: 'Existing' }],
+    savedTabSessions: [{ id: 'session-keep', name: 'Existing session' }],
+    themePreferences: { mode: 'dark', paletteId: 'mist' },
+  };
+  const incoming = {
+    quickShortcuts: [{ id: 'update', label: 'New' }, { id: 'added', label: 'Added' }],
+    todos: [{ id: 'todo-added', title: 'New todo' }],
+    savedTabSessions: [{ id: 'session-added', name: 'New session' }],
+    themePreferences: { paletteId: 'paper' },
+    languagePreference: null,
+  };
+
+  await withMockStorage(initial, async (store) => {
+    const result = await importConfig(JSON.stringify(incoming), { mode: 'incremental', includePreferences: true });
+    assert.deepEqual(store.quickShortcuts, [
+      { id: 'keep', label: 'Keep' },
+      { id: 'update', label: 'New' },
+      { id: 'added', label: 'Added' },
+    ]);
+    assert.deepEqual(store.todos, [...initial.todos, ...incoming.todos]);
+    assert.deepEqual(store.savedTabSessions, [...initial.savedTabSessions, ...incoming.savedTabSessions]);
+    assert.deepEqual(store.themePreferences, { mode: 'dark', paletteId: 'paper' });
+    assert.equal('languagePreference' in store, false);
+    assert.equal(result.mode, 'incremental');
+  });
+});
+
+test('incremental import keeps existing value for null and uses incoming values for replace mode', async () => {
+  const initial = { quickShortcuts: [{ id: 'old' }], todos: [{ id: 'todo-old' }] };
+  const incoming = { quickShortcuts: null, todos: [{ id: 'todo-new' }] };
+
+  await withMockStorage(initial, async (store) => {
+    await importConfig(JSON.stringify(incoming), { mode: 'incremental' });
+    assert.deepEqual(store.quickShortcuts, initial.quickShortcuts);
+    assert.deepEqual(store.todos, [...initial.todos, ...incoming.todos]);
+  });
+});
+
+test('incremental import replaces ordering arrays instead of merging stale ids', async () => {
+  const initial = {
+    savedTabSessionOrder: ['old-session', 'keep-session'],
+    groupOrder: { sessionOrder: ['old-group'], pinnedOrder: ['old-pin'], pinEnabled: true },
+  };
+  const incoming = {
+    savedTabSessionOrder: ['new-session'],
+    groupOrder: { sessionOrder: ['new-group'], pinnedOrder: [], pinEnabled: false },
+  };
+  await withMockStorage(initial, async (store) => {
+    await importConfig(JSON.stringify(incoming), { mode: 'incremental', includePreferences: true });
+    assert.deepEqual(store.savedTabSessionOrder, ['new-session']);
+    assert.deepEqual(store.groupOrder, { sessionOrder: ['new-group'], pinnedOrder: [], pinEnabled: false });
+  });
+});
+
+test('import mode implementation keeps the dashboard and translations syntactically valid', () => {
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  for (const file of ['dashboard-runtime.js', 'i18n.js']) {
+    const source = fs.readFileSync(require('node:path').join(__dirname, file), 'utf8');
+    assert.doesNotThrow(() => new vm.Script(source), `${file} must parse successfully`);
+  }
+});
+
+test('incremental import skips appearance and feature preferences unless explicitly selected', async () => {
+  const initial = {
+    themePreferences: { paletteId: 'mist', mode: 'dark' },
+    languagePreference: 'en',
+    chromeTabGroupsEnabled: true,
+    quickShortcuts: [{ id: 'existing', label: 'Existing' }],
+  };
+  const incoming = {
+    themePreferences: { paletteId: 'paper', mode: 'light' },
+    languagePreference: 'zh-CN',
+    chromeTabGroupsEnabled: false,
+    quickShortcuts: [{ id: 'added', label: 'Added' }],
+  };
+
+  await withMockStorage(initial, async (store) => {
+    const result = await importConfig(JSON.stringify(incoming), { mode: 'incremental' });
+    assert.deepEqual(store.themePreferences, initial.themePreferences);
+    assert.equal(store.languagePreference, 'en');
+    assert.equal(store.chromeTabGroupsEnabled, true);
+    assert.deepEqual(store.quickShortcuts, [...initial.quickShortcuts, ...incoming.quickShortcuts]);
+    assert.deepEqual(result.importedKeys, ['quickShortcuts']);
+  });
+});
+
+test('incremental import applies appearance and feature preferences only when selected', async () => {
+  const initial = {
+    themePreferences: { paletteId: 'mist', mode: 'dark' },
+    languagePreference: 'en',
+    chromeTabGroupsEnabled: true,
+  };
+  const incoming = {
+    themePreferences: { paletteId: 'paper' },
+    languagePreference: 'zh-CN',
+    chromeTabGroupsEnabled: false,
+  };
+
+  await withMockStorage(initial, async (store) => {
+    await importConfig(JSON.stringify(incoming), { mode: 'incremental', includePreferences: true });
+    assert.deepEqual(store.themePreferences, { paletteId: 'paper', mode: 'dark' });
+    assert.equal(store.languagePreference, 'zh-CN');
+    assert.equal(store.chromeTabGroupsEnabled, false);
+>>>>>>> Stashed changes
   });
 });

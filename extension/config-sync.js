@@ -219,7 +219,34 @@
     return value;
   }
 
-  async function importConfig(jsonString) {
+  const MERGEABLE_LIST_KEYS = new Set(['quickShortcuts', 'savedTabSessions', 'todos']);
+  const PREFERENCE_KEYS = new Set(STORAGE_KEYS.filter(key => !MERGEABLE_LIST_KEYS.has(key)));
+
+  function mergeImportValue(current, incoming, key = '') {
+    if (incoming === null || incoming === undefined) return current;
+    if (Array.isArray(incoming)) {
+      if (!MERGEABLE_LIST_KEYS.has(key)) return incoming;
+      const merged = Array.isArray(current) ? current.map(item => item) : [];
+      for (const item of incoming) {
+        const id = item && typeof item === 'object' ? item.id : undefined;
+        const index = id == null ? -1 : merged.findIndex(existing => existing && typeof existing === 'object' && existing.id === id);
+        if (index >= 0) merged[index] = mergeImportValue(merged[index], item);
+        else if (id == null || !merged.some(existing => existing === item || (existing && typeof existing === 'object' && existing.id === id))) merged.push(item);
+      }
+      return merged;
+    }
+    if (isValidConfigObject(incoming)) {
+      const merged = isValidConfigObject(current) ? { ...current } : {};
+      for (const [key, value] of Object.entries(incoming)) {
+        if (value === null || value === undefined) continue;
+        merged[key] = key in merged ? mergeImportValue(merged[key], value, key) : value;
+      }
+      return merged;
+    }
+    return incoming;
+  }
+
+  async function importConfig(jsonString, options = {}) {
     let parsed;
     try {
       parsed = JSON.parse(jsonString);
@@ -229,9 +256,25 @@
 
     validateImportData(parsed);
 
+    const mode = options.mode || 'replace';
+    const includePreferences = options.includePreferences === true;
+    if (mode !== 'replace' && mode !== 'incremental') throw new Error(`Invalid import mode: ${mode}`);
+
     const storagePayload = {};
+    const currentData = mode === 'incremental' ? await chrome.storage.local.get(STORAGE_KEYS) : {};
     for (const key of STORAGE_KEYS) {
-      if (key in parsed) storagePayload[key] = normalizeImportValue(key, parsed[key]);
+      if (!(key in parsed)) continue;
+      if (mode === 'incremental') {
+        if (!includePreferences && PREFERENCE_KEYS.has(key)) continue;
+        // Nulls in full backups mean "not present" during incremental import.
+        if (parsed[key] === null || parsed[key] === undefined) continue;
+        const incoming = normalizeImportValue(key, parsed[key]);
+        storagePayload[key] = key in currentData
+          ? mergeImportValue(currentData[key], incoming, key)
+          : incoming;
+      } else {
+        storagePayload[key] = normalizeImportValue(key, parsed[key]);
+      }
     }
 
     if (Object.keys(storagePayload).length === 0) {
@@ -246,7 +289,7 @@
       await chrome.storage.local.remove?.('chromeTabGroupsMeta');
     } catch {}
 
-    return { importedKeys: Object.keys(storagePayload) };
+    return { importedKeys: Object.keys(storagePayload), mode, includePreferences: mode === 'incremental' && includePreferences };
   }
 
   function isAccountSyncSupported() {
